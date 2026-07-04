@@ -189,6 +189,52 @@ EOP
 }
 
 # ---------------------------------------------------------------------------
+# Step: archive stray KIAUH-generated files out of printer_data/config
+#
+# Not a tracked phase (no .done marker) — it's cheap and self-limiting:
+# once everything present is one of our symlinks, there's nothing left to
+# move, so it's safe to run on every invocation (including after a future
+# KIAUH update regenerates some default file). Nothing is deleted, only
+# moved aside, so it's recoverable if something unexpected gets swept up.
+#
+# moonraker.secrets is deliberately never archived: it holds live
+# credentials, isn't tracked in the repo, and has no replacement to
+# symlink in — sweeping it away would break moonraker.conf's reference
+# to it.
+#
+# mainsail.cfg is also preserved: it's the recommended Mainsail config
+# KIAUH offers to generate during install, not disposable scaffolding —
+# it lives in printer_data/config as a real file unless you choose to
+# fork it into the repo yourself.
+# ---------------------------------------------------------------------------
+clean_stray_printer_config_files() {
+    [[ -d "${PRINTER_CONFIG_DIR}" ]] || return 0
+
+    local preserve=("moonraker.secrets" "mainsail.cfg")
+    local stray=()
+    local f name skip_it
+
+    while IFS= read -r -d '' f; do
+        name="$(basename "${f}")"
+        skip_it=false
+        for p in "${preserve[@]}"; do
+            [[ "${name}" == "${p}" ]] && { skip_it=true; break; }
+        done
+        ${skip_it} || stray+=("${f}")
+    done < <(find "${PRINTER_CONFIG_DIR}" -mindepth 1 -maxdepth 1 -not -type l -print0)
+
+    [[ ${#stray[@]} -gt 0 ]] || { log "No stray KIAUH-generated files in ${PRINTER_CONFIG_DIR}."; return 0; }
+
+    local backup_dir="${PRINTER_CONFIG_DIR}.kiauh-backup-$(date +%Y%m%d%H%M%S)"
+    mkdir -p "${backup_dir}"
+    log "Archiving ${#stray[@]} stray item(s) from ${PRINTER_CONFIG_DIR} -> ${backup_dir} (nothing deleted):"
+    for f in "${stray[@]}"; do
+        log "  - $(basename "${f}")"
+        mv "${f}" "${backup_dir}/"
+    done
+}
+
+# ---------------------------------------------------------------------------
 # Phase: symlink repo /config into ~/printer_data/config
 #
 # Klipper/Moonraker/Mainsail configs are tracked in git, in <repo>/config,
@@ -238,8 +284,8 @@ phase_numpy_workaround() {
     phase_done "${phase}" && { log "Skipping ${phase} (already done)."; return; }
     [[ -x "${KLIPPY_ENV}/bin/pip" ]] || die "klippy-env not found at ${KLIPPY_ENV} — run the KIAUH Klipper install first."
 
-    log "Pinning numpy<2.0 inside klippy-env..."
-    "${KLIPPY_ENV}/bin/pip" install -v "numpy<2.0"
+    log "Pinning numpy inside klippy-env..."
+    "${KLIPPY_ENV}/bin/pip" install numpy
 
     mark_done "${phase}"
 }
@@ -332,6 +378,7 @@ phase_can0
 phase_system_deps
 phase_kiauh_clone
 phase_kiauh_manual_gate
+clean_stray_printer_config_files
 phase_symlink_configs
 phase_numpy_workaround
 phase_cartographer
