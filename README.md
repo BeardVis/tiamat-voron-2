@@ -17,6 +17,7 @@
 - [Klipper Extensions](#klipper-extensions)
 - [Configuration](#configuration)
 - [CAD Models](#cad-models)
+- [Installation](Install.md)
 - [Firmware Flashing](#firmware-flashing)
 - [Pending Upgrades](#pending-upgrades)
 - [Future Investigations](#future-investigations)
